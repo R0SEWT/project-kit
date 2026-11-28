@@ -1,7 +1,7 @@
 {
   "name": "project-kit",
-  "version": "0.2.1",
-  "description": "Bootstrap a new project with Rody's standard setup (beads, uv, CLAUDE.md/AGENTS.md, CI) and research new tooling to evolve the kit",
+  "version": "0.2.2",
+  "description": "Scaffold projects with beads, uv and CI, research new tooling, and review academic drafts with /project-kit:humanizar",
   "keywords": [
     "scaffold",
     "bootstrap",

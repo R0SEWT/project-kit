@@ -14,6 +14,7 @@ identified (only 3 of 83 repos had active CI).
 |-------|---------|--------------|
 | scaffold | `/project-kit:scaffold` | Lay down the standard scaffold into a new project, then help fill `CLAUDE.md`. |
 | research-setup | `/project-kit:research-setup <need>` | Research, score, and record a candidate tool; wire it in if adopted. |
+| humanizar | `/project-kit:humanizar <draft>` | Review your own academic draft with explained edits, preserving citations and flagging unsupported claims. |
 
 ## Agent workflow laboratory
 

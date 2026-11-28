@@ -20,6 +20,19 @@ Format per entry:
 
 <!-- entries below -->
 
+## 2026-11-28 — Reviewing claims and evidence in an academic draft
+
+An author working in Claude Code needs to review a Spanish-language manuscript, see the reason for each proposed edit, and follow the course's disclosure policy. The main fit criterion is whether a reviewer can connect each claim to its evidence.
+
+- **Candidate** — [humanizar](../skills/humanizar/SKILL.md), maintained in project-kit.
+  - Fit: high. In two Claude Code trials the skill preserved a numerical interval and citation, questioned a national extrapolation, and honored a comments-only course policy. The bundled instructions need no extra runtime.
+  - Maintenance: the editorial guidance and its [sources and examples](../skills/humanizar/references/criterios.md) ship together in the plugin and can be reviewed in Git.
+  - Verdict: **adopt** as an optional plugin command. The README and plugin listings expose `/project-kit:humanizar`.
+- **Candidate** — [Vale](https://docs.vale.sh/topics/styles), a configurable prose linter.
+  - Fit: partial. A reproducible rule can flag a disallowed phrase or inconsistent term. Such alerts alone cannot decide whether a result from one site supports a national conclusion. This comparison used its documentation.
+  - Maintenance: [v3.29.0](https://github.com/vale-cli/vale/releases/tag/v3.29.0) was released on 2026-11-26.
+  - Verdict: **reject** for this task. Configuring a separate linter adds a dependency while leaving the evidence review to the author.
+
 ## 2026-11-02 — diagrams for a Quarto→Word report and animated diagrams for a project video
 
 Need: (a) architecture and pipeline diagrams that land as PNG in a Quarto→Word report and stay
