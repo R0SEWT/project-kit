@@ -11,12 +11,14 @@ This repo dogfoods its own kit: it uses beads for tracking and ships CI that lin
 
 ## Architecture
 
-Two skills sit over a deterministic core:
+The plugin exposes three skills:
 
 - **`skills/scaffold/`** → `/project-kit:scaffold`. Gathers inputs, runs `scripts/scaffold.sh`,
   then helps fill the new project's `CLAUDE.md`.
 - **`skills/research-setup/`** → `/project-kit:research-setup`. Researches/scores a candidate tool,
   records a verdict in `catalog/setup-options.md`, and wires adopted ones into `templates/`.
+- **`skills/humanizar/`** → `/project-kit:humanizar`. Reviews the author’s academic draft and explains
+  proposed edits, including where a claim needs more evidence.
 - **`scripts/scaffold.sh`** does all file/command work. It is **non-destructive by default**
   (skips existing files unless `--force`/`--backup`; guards `bd init` if `.beads/` exists).
 - **`templates/`** are the source files copied/rendered into target projects. They are kept
