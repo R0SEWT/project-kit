@@ -1,0 +1,18 @@
+#!/usr/bin/env sh
+# Removes AI attribution lines from commit messages before the commit is created.
+# Project rule: commits are authored by the human who makes them; when AI use has to be
+# disclosed, it goes in the project's documentation, not in git metadata.
+# Installed by project-kit's scaffold. This file is ours, not managed by beads.
+msg="$1"
+[ -f "$msg" ] || exit 0
+tmp="$(mktemp)" || exit 0
+# Keep this pattern in step with the "No AI attribution in commit messages" step of the
+# `test` job in .github/workflows/ci.yml (present when the project has GitHub Actions CI).
+ai='claude|anthropic|codex|openai|chatgpt|copilot|gemini|cursor|aider|devin'
+grep -Eiv "^[[:space:]]*co-authored-by:.*($ai)|^[^[:alnum:]]*generated (with|by) .*($ai)" "$msg" > "$tmp"
+if ! cmp -s "$msg" "$tmp"; then
+  cat "$tmp" > "$msg"
+  echo >&2 "commit-msg: removed AI attribution lines from the commit message"
+fi
+rm -f "$tmp"
+exit 0

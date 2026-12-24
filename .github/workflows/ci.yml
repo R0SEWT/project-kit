@@ -27,3 +27,6 @@ jobs:
 
       - name: Scaffold dry-run smoke
         run: bash scripts/scaffold.sh /tmp/pk-ci --name ci-demo --dry-run
+
+      - name: Scaffold tests (AI-attribution guard + per-project git identity)
+        run: bash scripts/test-scaffold.sh

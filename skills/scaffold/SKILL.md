@@ -18,10 +18,26 @@ gathers the inputs, runs it, and then guides the human-judgment part (Domain Con
      `python` (plain uv lib), or `minimal` (beads + docs only).
    - Whether to include `.mcp.json` (playwright/context7) — keep it for scraping/web projects, drop with `--no-mcp` otherwise.
    - CI is on by default (closes the portfolio's CI gap); drop with `--no-github` only if there's a reason.
+   - **Git identity for this project.** Show the identity currently in effect for the target and
+     ask whether the project should commit with it or with another one:
+     ```bash
+     git -C <target> config --get user.name; git -C <target> config --get user.email   # existing repo
+     git config --global --get user.name;   git config --global --get user.email        # new directory
+     ```
+     (The dry-run in step 2 prints the same thing as `git identity: commits here are authored as …`,
+     and says whether it comes from the repo's local config or the global one.) If the user wants
+     another one, pass `--git-name "<name>" --git-email "<email>"` (both or neither): the script
+     writes them to the target's local git config **before** `bd init`, so the commit `bd init`
+     makes already uses them. An existing, different local identity is kept unless `--force`. This
+     is only `user.name`/`user.email` — credentials, remotes and `gh` accounts are not touched.
+   - **AI-attribution guard** is on by default in every profile (see below). Pass
+     `--allow-ai-attribution` only when the project's own rules ask for assistant co-author
+     trailers in commits; otherwise leave it on.
 
 2. **Dry-run first.** Run the script with `--dry-run` and show the planned actions:
    ```bash
-   "$CLAUDE_PLUGIN_ROOT/scripts/scaffold.sh" <target> --name <name> --profile <p> --dry-run
+   "$CLAUDE_PLUGIN_ROOT/scripts/scaffold.sh" <target> --name <name> --profile <p> \
+     [--git-name "<name>" --git-email "<email>"] --dry-run
    ```
    (If `$CLAUDE_PLUGIN_ROOT` is unset, use `${PROJECT_KIT_HOME:-$HOME/Code/project-kit}/scripts/scaffold.sh`.)
 
@@ -47,9 +63,41 @@ gathers the inputs, runs it, and then guides the human-judgment part (Domain Con
    see `SETUP-CHECKLIST.md` §1 for the solo-dev rationale). Then enable Copilot/Sourcery auto-review
    in repo settings so those comments become the binding review.
 
+## AI-attribution guard (on by default)
+
+Rule: commits and pull requests carry no AI attribution — no `Co-Authored-By` line for an
+assistant, no "Generated with" footer. The scaffold installs four layers:
+
+| Layer | Where | What it does |
+|-------|-------|--------------|
+| `commit-msg` hook | `core.hooksPath` (`.beads/hooks` after `bd init`), else `.git/hooks` | Strips assistant co-author lines and "Generated with/by" footers; keeps human and Dependabot co-authors |
+| CI step | `test` job of `.github/workflows/ci.yml` (the required check) | Fails if such a line reaches a branch |
+| Rule text | `AGENTS.md` and `CLAUDE.md` ("No AI attribution in git") | Tells agents not to add them |
+| Claude Code setting | `.claude/settings.json` → `"attribution": {"commit": "", "pr": ""}` | Claude Code adds none; only set when the key is absent |
+
+Opt out with `--allow-ai-attribution`: none of the four is installed and `ci.yml` is rendered
+without the step. With `--no-github` or `--profile minimal` there is no `ci.yml`, so the CI layer
+is absent and the other three still apply. If `bd` was missing at scaffold time the hook lands in
+`.git/hooks`; after a later `bd init` re-run the guard-only mode below so it follows `core.hooksPath`.
+
 ## Adopting an existing repo (brownfield)
 
-Learned retrofitting a client repo — check these before step 3:
+**Only the AI-attribution guard, nothing else:**
+```bash
+"$CLAUDE_PLUGIN_ROOT/scripts/scaffold.sh" <repo-root> --attribution-guard-only --dry-run   # then without --dry-run
+```
+It needs an existing git repo and installs the hook, the rule text (only into an `AGENTS.md` /
+`CLAUDE.md` that already exists) and the `attribution` setting. No `bd init`, no `uv`, no other
+template. It **never edits an existing `ci.yml`**: when the step is missing it prints the snippet
+to paste after the checkout step of the required job, and warns if commits already in the history
+would make that step fail. An existing `commit-msg` hook without the guard is not overwritten —
+merge it by hand or pass `--backup`. Run it again any time: what is present is reported and skipped.
+
+**Full scaffold of an existing repo.** Learned retrofitting a client repo — check these before
+step 3:
+- **Which identity commits?** `bd init` makes a commit with whatever git identity is in effect.
+  The script prints it before that step; pass `--git-name`/`--git-email` if it is not the one
+  this project should use.
 - **Branch first.** `bd init` commits on the current branch.
 - **Whose `origin` is it?** `bd init` copies `origin` into `sync.remote` and the Dolt remote, so
   `bd dolt push` would publish the issue DB there. On a client/org repo, repoint both to your own

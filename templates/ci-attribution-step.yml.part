@@ -1,0 +1,11 @@
+        with:
+          fetch-depth: 0
+
+      - name: No AI attribution in commit messages
+        run: |
+          # Keep this pattern in step with the commit-msg hook (core.hooksPath, else .git/hooks).
+          ai='claude|anthropic|codex|openai|chatgpt|copilot|gemini|cursor|aider|devin'
+          if git log --format=%B | grep -iE "^[[:space:]]*co-authored-by:.*($ai)|^[^[:alnum:]]*generated (with|by) .*($ai)"; then
+            echo "::error::Commit messages must not carry AI attribution lines (see CLAUDE.md)"
+            exit 1
+          fi

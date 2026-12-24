@@ -28,9 +28,13 @@ The plugin exposes three skills:
 
 | File | Purpose |
 |------|---------|
-| `scripts/scaffold.sh` | Deterministic scaffold engine (safety model, profiles, render) |
+| `scripts/scaffold.sh` | Deterministic scaffold engine (safety model, profiles, render). Flags `--git-name`/`--git-email` (per-project git identity), `--allow-ai-attribution` (guard opt-out); mode `--attribution-guard-only` for existing repos |
+| `scripts/test-scaffold.sh` | End-to-end tests for the AI-attribution guard and the per-project git identity (run in CI; needs neither `bd` nor `uv`) |
 | `scripts/protect-branch.sh` | Post-push: apply the solo-dev branch protection (PR + CI + conversation-resolution) via `gh` |
-| `templates/*.tmpl` | Rendered files (`{{name}}`, `{{pkg}}`, `{{python}}`, `{{target_version}}`, `{{deps}}`) |
+| `templates/*.tmpl` | Rendered files (`{{name}}`, `{{pkg}}`, `{{python}}`, `{{target_version}}`, `{{deps}}`, `{{attribution_guard}}`) |
+| `templates/commit-msg-no-ai-attribution` | AI-attribution guard: `commit-msg` hook, installed into `core.hooksPath` (else `.git/hooks`) |
+| `templates/ci-attribution-step.yml.part` | AI-attribution guard: CI step substituted for `{{attribution_guard}}` in `ci.yml.tmpl` (dropped with `--allow-ai-attribution`) |
+| `templates/no-ai-attribution.md` | AI-attribution guard: rule text appended once to `AGENTS.md`/`CLAUDE.md` |
 | `templates/*` (no `.tmpl`) | Copied verbatim (settings, gitignore, gitattributes, AGENTS.md, test_smoke.py, dependabot.yml, pull_request_template.md, CODEOWNERS, session-close-pr.md) |
 | `.claude-plugin/plugin.json` | Plugin manifest |
 | `.claude-plugin/marketplace.json` | Marketplace manifest (`project-kit-local`) |
@@ -40,7 +44,14 @@ The plugin exposes three skills:
 
 - **Edit the source repo, never the installed plugin cache** (`~/.claude/plugins/cache/...` is a
   copy that gets overwritten). Plugin/skill changes require a session restart to load.
-- Templates must render with the placeholder set above; multi-line `{{deps}}` is substituted via awk.
+- Templates must render with the placeholder set above; multi-line `{{deps}}` and
+  `{{attribution_guard}}` are substituted via awk.
+- The AI-attribution guard is ON by default. Its `ai='...'` pattern lives in two templates (the
+  hook and the CI step) and must stay identical — `scripts/test-scaffold.sh` fails otherwise.
+  `--attribution-guard-only` never edits an existing `ci.yml`; it prints the step instead.
+- The scaffold only ever sets `user.name`/`user.email` in the target's **local** git config, and
+  only when asked (`--git-name`/`--git-email`). It never touches credentials, remotes, `gh`
+  accounts or the global git config.
 - The scaffold's safety model is load-bearing: never overwrite without `--force`/`--backup`,
   and never re-`bd init`. Preserve this when editing `scripts/scaffold.sh`.
 - `.claude/settings.local.json` is emitted only when absent — don't clobber a tuned local file.
