@@ -71,14 +71,19 @@ assistant, no "Generated with" footer. The scaffold installs four layers:
 | Layer | Where | What it does |
 |-------|-------|--------------|
 | `commit-msg` hook | `core.hooksPath` (`.beads/hooks` after `bd init`), else `.git/hooks` | Strips assistant co-author lines and "Generated with/by" footers; keeps human and Dependabot co-authors |
-| CI step | `test` job of `.github/workflows/ci.yml` (the required check) | Fails if such a line reaches a branch |
+| CI step | `test` job of `.github/workflows/ci.yml` (the required check) | Fails if a commit introduced by a pull request or a push carries such a line; older history is not checked |
 | Rule text | `AGENTS.md` and `CLAUDE.md` ("No AI attribution in git") | Tells agents not to add them |
 | Claude Code setting | `.claude/settings.json` → `"attribution": {"commit": "", "pr": ""}` | Claude Code adds none; only set when the key is absent |
 
-Known limit: the pattern matches the assistant names anywhere in a co-author line, so a human
-co-author whose name or address contains one (e.g. "Devin", `@openai.com`) is stripped too. Tell
-the user if the project has such a contributor; the fix is to narrow the `ai='...'` list in the
-hook and in the CI step, keeping both identical.
+The hook and the CI step read commit messages only. Pull request descriptions are covered by
+the rule text and the Claude Code setting, not by a check.
+
+**Accepted limitation** (known, kept on purpose): the matcher is a fixed list of assistant
+names matched anywhere in a co-author line. A human co-author whose name or address contains
+one of them (e.g. "Devin", an `@openai.com` address) is stripped and rejected too, and an
+assistant that is not on the list is not caught. Tell the user if the project has such a
+contributor. Workaround: narrow or extend the `ai='...'` list in the project, in the hook and
+in the CI step together, keeping both identical.
 
 Opt out with `--allow-ai-attribution`: none of the four is installed and `ci.yml` is rendered
 without the step. With `--no-github` or `--profile minimal` there is no `ci.yml`, so the CI layer
@@ -94,9 +99,12 @@ is absent and the other three still apply. If `bd` was missing at scaffold time 
 It needs an existing git repo and installs the hook, the rule text (only into an `AGENTS.md` /
 `CLAUDE.md` that already exists) and the `attribution` setting. No `bd init`, no `uv`, no other
 template. It **never edits an existing `ci.yml`**: when the step is missing it prints the snippet
-to paste after the checkout step of the required job, and warns if commits already in the history
-would make that step fail. An existing `commit-msg` hook without the guard is not overwritten —
-merge it by hand or pass `--backup`. Run it again any time: what is present is reported and skipped.
+to paste into the required job, adapted to the checkout step it finds (if that step already has a
+`with:` block, it says to add `fetch-depth: 0` there and prints only the step). With no `ci.yml`
+at all it still prints the step for a future workflow. The step checks only the commits a pull
+request or push introduces, so old attributed commits in the history do not fail it. An existing
+`commit-msg` hook without the guard is not overwritten — merge it by hand or pass `--backup`. Run
+it again any time: what is present is reported and skipped.
 
 **Full scaffold of an existing repo.** Learned retrofitting a client repo — check these before
 step 3:

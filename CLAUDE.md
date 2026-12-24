@@ -49,6 +49,8 @@ The plugin exposes three skills:
 - The AI-attribution guard is ON by default. Its `ai='...'` pattern lives in two templates (the
   hook and the CI step) and must stay identical — `scripts/test-scaffold.sh` fails otherwise.
   `--attribution-guard-only` never edits an existing `ci.yml`; it prints the step instead.
+  The CI step checks only the commits a pull request or push introduces. The pattern's substring
+  matching is an accepted limitation (see `README.md`); do not narrow it without the owner.
 - The scaffold only ever sets `user.name`/`user.email` in the target's **local** git config, and
   only when asked (`--git-name`/`--git-email`). It never touches credentials, remotes, `gh`
   accounts or the global git config.

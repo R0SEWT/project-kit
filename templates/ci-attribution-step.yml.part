@@ -2,10 +2,36 @@
           fetch-depth: 0
 
       - name: No AI attribution in commit messages
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BEFORE_SHA: ${{ github.event.before }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
+          # Checks only the commits this pull request or push introduces, so attribution that
+          # is already in an older history does not fail it. Needs the full history (fetch-depth: 0).
           # Keep this pattern in step with the commit-msg hook (core.hooksPath, else .git/hooks).
           ai='claude|anthropic|codex|openai|chatgpt|copilot|gemini|cursor|aider|devin'
-          if git log --format=%B | grep -iE "^[[:space:]]*co-authored-by:.*($ai)|^[^[:alnum:]]*generated (with|by) .*($ai)"; then
+          case "$GITHUB_EVENT_NAME" in
+            pull_request)
+              range="$BASE_SHA..$HEAD_SHA" ;;                 # the pull request's own commits
+            push)
+              if [ -n "$BEFORE_SHA" ] && git cat-file -e "$BEFORE_SHA^{commit}" 2>/dev/null; then
+                range="$BEFORE_SHA..HEAD"                     # the pushed commits
+              elif [ "$GITHUB_REF_NAME" != "$DEFAULT_BRANCH" ] && git rev-parse -q --verify "origin/$DEFAULT_BRANCH^{commit}" >/dev/null; then
+                range="origin/$DEFAULT_BRANCH..HEAD"          # new branch or forced push
+              else
+                range="HEAD"                                  # first push of the default branch: all of it is new
+              fi ;;
+            *)
+              echo "No commits are introduced by a $GITHUB_EVENT_NAME event; nothing to check."
+              exit 0 ;;
+          esac
+          if ! git log --format=%B "$range" > /dev/null 2>&1; then
+            echo "::error::Cannot read the commit range $range (the checkout step needs fetch-depth: 0)"
+            exit 1
+          fi
+          if git log --format=%B "$range" | grep -iE "^[[:space:]]*co-authored-by:.*($ai)|^[^[:alnum:]]*generated (with|by) .*($ai)"; then
             echo "::error::Commit messages must not carry AI attribution lines (see CLAUDE.md)"
             exit 1
           fi

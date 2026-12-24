@@ -65,18 +65,31 @@ line for an assistant and no "Generated with" footer. Four layers enforce it:
 | Layer | Source template | Lands in |
 |-------|-----------------|----------|
 | `commit-msg` hook that strips those lines (human and Dependabot co-authors are kept) | `templates/commit-msg-no-ai-attribution` | `core.hooksPath` (`.beads/hooks` after `bd init`), else `.git/hooks` |
-| CI step that fails if one reaches a branch | `templates/ci-attribution-step.yml.part` | the `test` job of `.github/workflows/ci.yml` |
+| CI step that fails if a commit introduced by a pull request or a push carries one | `templates/ci-attribution-step.yml.part` | the `test` job of `.github/workflows/ci.yml` |
 | Rule text for agents | `templates/no-ai-attribution.md` | `AGENTS.md` and `CLAUDE.md` |
 | Claude Code `attribution` setting (`commit` and `pr` empty) | — | `.claude/settings.json`, only when the key is absent |
 
-The hook and the CI step match the assistant names (`claude`, `codex`, `copilot`, `devin`, …)
-anywhere in a co-author line. A human co-author whose name or address contains one of them is
-stripped as well; narrow the `ai='...'` list in both files for a project where that matters.
+The CI step checks only the commits being introduced — a pull request's own commits, or the
+pushed range — so attribution already present in an older history does not fail it. The hook
+and the CI step read commit messages only; pull request descriptions are covered by the rule
+text and the Claude Code setting, not by a check.
 
 `--allow-ai-attribution` installs none of them. For a repo that already exists,
 `scripts/scaffold.sh <repo> --attribution-guard-only` installs the hook, the rule text and the
 setting, and nothing else: no `bd init`, no `uv`, no other template. It never edits an existing
-`ci.yml`; it prints the step to paste instead.
+`ci.yml`: it prints the step to paste instead, adapted to how that file's checkout step is
+written. A full scaffold over a repo that already has a `ci.yml` does the same.
+
+**Accepted limitations.** The matcher is a fixed list of assistant names (`claude`, `codex`,
+`copilot`, `devin`, …) matched anywhere in a co-author line. Two consequences are known and
+accepted:
+
+- A human co-author whose name or address contains one of those words (for example "Devin",
+  or an `@openai.com` address) is stripped by the hook and rejected by CI as well.
+- An assistant that is not on the list is not caught.
+
+Workaround: narrow or extend the `ai='...'` list in the project — in the `commit-msg` hook and
+in the CI step together, keeping the two identical.
 
 **Per-project git identity.** `bd init` makes a commit, and it uses whatever git identity is in
 effect. The script prints that identity (and whether it comes from the repo's local config or

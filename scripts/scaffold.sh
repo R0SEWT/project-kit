@@ -159,10 +159,27 @@ append_once() { # append template $1 to existing doc $2 unless marker $3 is alre
 
 # --- per-project git identity -------------------------------------------------
 git_cfg() { git -C "$TARGET" config "$@" 2>/dev/null || true; }
+inherited_cfg() { # what git inherits outside any repo: the global config, else the system one
+  git config --global --includes "$@" 2>/dev/null || git config --system --includes "$@" 2>/dev/null || true
+}
+id_source() { # $1 = key, $2 = effective value, $3 = local value → local | global | system | other
+  if [[ -n "$3" ]]; then echo local
+  elif [[ "$(git config --global --includes --get "$1" 2>/dev/null || true)" == "$2" ]]; then echo global
+  elif [[ "$(git config --system --includes --get "$1" 2>/dev/null || true)" == "$2" ]]; then echo system
+  else echo other; fi
+}
+id_source_label() {
+  case "$1" in
+    local)  echo "the repo's local config" ;;
+    global) echo "the global git config" ;;
+    system) echo "the system git config" ;;
+    *)      echo "git config outside the repo's local file" ;;
+  esac
+}
 
 IDENTITY_OK=true
 git_identity() { # set the local identity if asked, then say who will author commits here
-  local in_repo=false l_name="" l_email="" name="" email="" src_n="local" src_e="local" src=""
+  local in_repo=false l_name="" l_email="" name="" email="" src_n="" src_e="" src="" prev_name=""
   [[ -e "$TARGET/.git" ]] && in_repo=true
   if $in_repo; then
     l_name="$(git_cfg --local --get user.name)"; l_email="$(git_cfg --local --get user.email)"
@@ -178,26 +195,29 @@ git_identity() { # set the local identity if asked, then say who will author com
       note "would set local git identity: $GIT_NAME <$GIT_EMAIL>"
       l_name="$GIT_NAME"; l_email="$GIT_EMAIL"   # report what the real run would commit with
     else
+      prev_name="$l_name"
       git -C "$TARGET" config --local user.name "$GIT_NAME"
-      git -C "$TARGET" config --local user.email "$GIT_EMAIL"
+      if ! git -C "$TARGET" config --local user.email "$GIT_EMAIL"; then
+        # never leave the new name paired with another email: put user.name back as it was
+        if [[ -n "$prev_name" ]]; then git -C "$TARGET" config --local user.name "$prev_name" || true
+        else git -C "$TARGET" config --local --unset user.name || true; fi
+        die "could not write user.email to the local git config of $TARGET — identity left as it was"
+      fi
       note "set local git identity: $GIT_NAME <$GIT_EMAIL>"
       l_name="$GIT_NAME"; l_email="$GIT_EMAIL"
     fi
   fi
 
-  # Effective identity: local config wins; otherwise whatever git inherits (global/system).
-  # Before `git init` (dry-run on a new dir) only the global config can be read.
+  # Effective identity: local config wins; otherwise whatever git inherits (global, system).
+  # Before `git init` (dry-run on a new dir) there is no repo config to read yet.
   name="$l_name"; email="$l_email"
   if [[ -z "$name" ]]; then
-    src_n="global"
-    if $in_repo; then name="$(git_cfg --get user.name)"
-    else name="$(git config --global --includes --get user.name 2>/dev/null || true)"; fi
+    if $in_repo; then name="$(git_cfg --get user.name)"; else name="$(inherited_cfg --get user.name)"; fi
   fi
   if [[ -z "$email" ]]; then
-    src_e="global"
-    if $in_repo; then email="$(git_cfg --get user.email)"
-    else email="$(git config --global --includes --get user.email 2>/dev/null || true)"; fi
+    if $in_repo; then email="$(git_cfg --get user.email)"; else email="$(inherited_cfg --get user.email)"; fi
   fi
+  src_n="$(id_source user.name "$name" "$l_name")"; src_e="$(id_source user.email "$email" "$l_email")"
 
   if [[ -n "${GIT_AUTHOR_NAME:-}${GIT_AUTHOR_EMAIL:-}${GIT_COMMITTER_NAME:-}${GIT_COMMITTER_EMAIL:-}" ]]; then
     note "note: GIT_AUTHOR_*/GIT_COMMITTER_* are set in the environment and override git config"
@@ -212,11 +232,8 @@ git_identity() { # set the local identity if asked, then say who will author com
     note "      Pass --git-name NAME --git-email EMAIL (or set them with git config) and re-run."
     return 0
   fi
-  if [[ "$src_n" == "$src_e" ]]; then
-    if [[ "$src_n" == local ]]; then src="the repo's local config"; else src="the global git config"; fi
-  else
-    src="user.name: $src_n config, user.email: $src_e config"
-  fi
+  if [[ "$src_n" == "$src_e" ]]; then src="$(id_source_label "$src_n")"
+  else src="user.name: $(id_source_label "$src_n"), user.email: $(id_source_label "$src_e")"; fi
   note "git identity: commits here are authored as $name <$email> (from $src)"
 }
 
@@ -227,15 +244,21 @@ BD_WILL_RUN=false   # set by the beads step: bd init moves core.hooksPath, so a 
 
 install_attr_hook() { # commit-msg hook → the repo's effective hooks dir
   local eff="" loc="" dir="" dest=""
-  if $DRYRUN && { $BD_WILL_RUN || [[ ! -e "$TARGET/.git" ]]; }; then
-    note "would create: commit-msg hook (AI-attribution guard) in core.hooksPath, else .git/hooks"
+  if [[ -e "$TARGET/.git" ]]; then
+    eff="$(git_cfg --type=path --get core.hooksPath)"
+    loc="$(git_cfg --local --type=path --get core.hooksPath)"
+  else
+    eff="$(inherited_cfg --type=path --get core.hooksPath)"   # dry-run on a new dir: no repo config yet
+  fi
+  if $DRYRUN && $BD_WILL_RUN; then
+    # bd init sets core.hooksPath in the repo itself, so the final directory is not known yet
+    note "would create: commit-msg hook (AI-attribution guard) in core.hooksPath (set by bd init)"
     CREATED=$((CREATED+1)); return 0
   fi
-  eff="$(git_cfg --type=path --get core.hooksPath)"
-  loc="$(git_cfg --local --type=path --get core.hooksPath)"
   if [[ -n "$eff" && -z "$loc" ]]; then
     # Inherited from the global/system config: that directory serves every repo on the machine.
-    note "WARN: core.hooksPath ($eff) is not set by this repo — not installing into a shared hooks dir."
+    if $DRYRUN; then note "WARN: core.hooksPath ($eff) is not set by this repo — the hook would NOT be installed into a shared hooks dir."
+    else note "WARN: core.hooksPath ($eff) is not set by this repo — not installing into a shared hooks dir."; fi
     note "      Add $ATTR_HOOK there yourself (as commit-msg) if you want the guard."
     return 0
   fi
@@ -248,6 +271,12 @@ install_attr_hook() { # commit-msg hook → the repo's effective hooks dir
   dest="$dir/commit-msg"
 
   if [[ -e "$dest" && "$FORCE" == false && "$BACKUP" == false ]]; then
+    if cmp -s "$dest" "$ATTR_HOOK" && [[ ! -x "$dest" ]]; then
+      # our own hook, left non-executable (e.g. an interrupted run): git would ignore it
+      if $DRYRUN; then note "would fix: make executable: $dest"
+      else chmod +x "$dest"; note "fix: made executable: $dest"; fi
+      CREATED=$((CREATED+1)); return 0
+    fi
     # shellcheck disable=SC2016  # literal text of the hook's pattern, not an expansion
     if grep -qiF 'co-authored-by:.*($ai)' "$dest" 2>/dev/null; then
       note "skip (guard present): $dest"
@@ -276,7 +305,7 @@ append_attr_docs() { # rule text for agents → AGENTS.md and CLAUDE.md
 }
 
 ensure_settings() { # reconcile .claude/settings.json; $1 = also re-add missing bd prime hooks
-  local dest="$TARGET/.claude/settings.json" want_hooks="$1" mode="write" rc=0
+  local dest="$TARGET/.claude/settings.json" want_hooks="$1" mode="write" rc=0 bak=""
   if [[ ! -f "$dest" ]]; then
     if $GUARD_ONLY; then
       emit "$dest" <<'JSON'
@@ -296,9 +325,10 @@ JSON
     note "python3 not found — check 'bd prime' hooks and the 'attribution' key in $dest"; return 0
   fi
   $DRYRUN && mode="check"
-  python3 - "$dest" "$TPL/claude-settings.json" "$want_hooks" "$WANT_ATTR_GUARD" "$mode" <<'PY' || rc=$?
-import json, sys
-dest, tpl, want_hooks, want_attr, mode = sys.argv[1:6]
+  if $BACKUP && ! $FORCE; then bak="${dest}.bak-${TS}"; fi
+  python3 - "$dest" "$TPL/claude-settings.json" "$want_hooks" "$WANT_ATTR_GUARD" "$mode" "$bak" <<'PY' || rc=$?
+import json, os, shutil, sys, tempfile
+dest, tpl, want_hooks, want_attr, mode, bak = sys.argv[1:7]
 try:
     cur = json.load(open(dest))
     if not isinstance(cur, dict):
@@ -324,10 +354,24 @@ if want_attr == "true":
         cur["attribution"] = {"commit": "", "pr": ""}
         changed = True
         print(f"  {would}add: attribution setting (no AI attribution) -> {dest}")
+if changed and bak:
+    print(f"  {would}backup: {dest} -> {bak}")
 if changed and mode == "write":
-    with open(dest, "w") as fh:
-        json.dump(cur, fh, indent=2)
-        fh.write("\n")
+    real = os.path.realpath(dest)
+    if bak:
+        shutil.copy2(real, bak)
+    # write a sibling temp file and rename it over the original: never a half-written settings.json
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(real), prefix=".settings.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w") as fh:
+            json.dump(cur, fh, indent=2)
+            fh.write("\n")
+        shutil.copymode(real, tmp)
+        os.replace(tmp, real)
+    except BaseException:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+        raise
 sys.exit(10 if changed else 0)  # 10 = the file was (or would be) changed
 PY
   case "$rc" in
@@ -338,28 +382,43 @@ PY
 }
 
 ci_guard_hint() { # an existing ci.yml is never edited: say whether it has the step, else print it
-  local ci="$TARGET/.github/workflows/ci.yml" quiet="${1:-}" names="" re="" n=0
+  local ci="$TARGET/.github/workflows/ci.yml" quiet="${1:-}" checkout="none"
   if [[ ! -f "$ci" ]]; then
-    [[ -n "$quiet" ]] || note "no .github/workflows/ci.yml — CI layer not installed (step to add: $ATTR_PART)"
+    [[ -z "$quiet" ]] || return 0     # full scaffold: no workflow was asked for, or it is not rendered yet
+    note "NOTE: no .github/workflows/ci.yml — the CI layer is not installed. When you add a workflow,"
+    note "      put this in its required job, right after the 'uses: actions/checkout' line:"
+    echo "  ----8<----"; cat "$ATTR_PART"; echo "  ---->8----"
     return 0
   fi
   if grep -qF "$ATTR_STEP_NAME" "$ci"; then
     [[ -n "$quiet" ]] || { note "skip (present): AI-attribution step in $ci"; SKIPPED=$((SKIPPED+1)); }
     return 0
   fi
+  # How is the existing checkout step written? plain | with (has a `with:` block) | deep (…with fetch-depth: 0)
+  checkout="$(awk '
+    !seen && /uses:[[:space:]]*actions\/checkout/ { seen = 1; next }
+    seen && /^[[:space:]]*-[[:space:]]/           { exit }
+    seen && /^[[:space:]]*with:/                  { w = 1 }
+    seen && /fetch-depth:[[:space:]]*0[[:space:]]*(#.*)?$/ { d = 1 }
+    END { if (!seen) print "none"; else if (w && d) print "deep"; else if (w) print "with"; else print "plain" }' "$ci")"
   note "NOTE: $ci has no AI-attribution step, and this script never edits an existing ci.yml."
-  note "      Paste this into its required job, right after the 'uses: actions/checkout' line:"
-  echo "  ----8<----"
-  cat "$ATTR_PART"
-  echo "  ---->8----"
-  # The step reads the whole history, so attribution already committed would fail it forever.
-  names="$(sed -n "s/^ai='\(.*\)'\$/\1/p" "$ATTR_HOOK" | head -n 1)"
-  re="^[[:space:]]*co-authored-by:.*($names)|^[^[:alnum:]]*generated (with|by) .*($names)"
-  n="$(git -C "$TARGET" log --format=%B 2>/dev/null | grep -ciE "$re" || true)"
-  if [[ "${n:-0}" -gt 0 ]]; then
-    note "WARN: $n line(s) in this repo's history already match. The step would fail until those"
-    note "      commits are rewritten or its 'git log' is narrowed (e.g. git log origin/main..HEAD)."
-  fi
+  case "$checkout" in
+    plain)
+      note "      Paste this into its required job, right after the 'uses: actions/checkout' line:"
+      echo "  ----8<----"; cat "$ATTR_PART"; echo "  ---->8----" ;;
+    with)
+      note "      Its checkout step already has a 'with:' block: add 'fetch-depth: 0' to that block"
+      note "      (do not add a second 'with:'), then paste this step right after the checkout step:"
+      echo "  ----8<----"; sed '1,/^$/d' "$ATTR_PART"; echo "  ---->8----" ;;
+    deep)
+      note "      Its checkout step already fetches the full history (fetch-depth: 0)."
+      note "      Paste this step into its required job, right after the checkout step:"
+      echo "  ----8<----"; sed '1,/^$/d' "$ATTR_PART"; echo "  ---->8----" ;;
+    *)
+      note "      No 'uses: actions/checkout' step was found. The step needs a checkout with"
+      note "      'fetch-depth: 0' before it, in the required job:"
+      echo "  ----8<----"; cat "$ATTR_PART"; echo "  ---->8----" ;;
+  esac
 }
 
 # --- guard-only mode (existing repos) ----------------------------------------
@@ -487,8 +546,6 @@ if $WANT_GITHUB; then
   fi
   mkdirp "$TARGET/.github/workflows"; mkdirp "$TARGET/tests"
   emit_render "$TPL/ci.yml.tmpl" "$TARGET/.github/workflows/ci.yml"
-  # A ci.yml that was already there is kept as is; if it lacks the guard step, print it.
-  if $WANT_ATTR_GUARD && [[ "$FORCE" == false && "$BACKUP" == false ]]; then ci_guard_hint quiet; fi
   if compgen -G "$TARGET/tests/test_*.py" >/dev/null; then
     note "skip (real tests exist): tests/test_smoke.py"; SKIPPED=$((SKIPPED+1))
   else
@@ -497,6 +554,12 @@ if $WANT_GITHUB; then
   emit "$TARGET/.github/dependabot.yml" < "$TPL/dependabot.yml"
   emit "$TARGET/.github/pull_request_template.md" < "$TPL/pull_request_template.md"
   emit "$TARGET/.github/CODEOWNERS" < "$TPL/CODEOWNERS"
+fi
+
+# 7a. A ci.yml that was already there is kept as is, with or without GitHub hygiene: if it
+# lacks the guard step, say so and print it. (Not in a dry-run that would re-render the file.)
+if $WANT_ATTR_GUARD; then
+  if $DRYRUN && $WANT_GITHUB && { $FORCE || $BACKUP; }; then :; else ci_guard_hint quiet; fi
 fi
 
 # 8. MCP
