@@ -69,6 +69,10 @@ line for an assistant and no "Generated with" footer. Four layers enforce it:
 | Rule text for agents | `templates/no-ai-attribution.md` | `AGENTS.md` and `CLAUDE.md` |
 | Claude Code `attribution` setting (`commit` and `pr` empty) | — | `.claude/settings.json`, only when the key is absent |
 
+The hook and the CI step match the assistant names (`claude`, `codex`, `copilot`, `devin`, …)
+anywhere in a co-author line. A human co-author whose name or address contains one of them is
+stripped as well; narrow the `ai='...'` list in both files for a project where that matters.
+
 `--allow-ai-attribution` installs none of them. For a repo that already exists,
 `scripts/scaffold.sh <repo> --attribution-guard-only` installs the hook, the rule text and the
 setting, and nothing else: no `bd init`, no `uv`, no other template. It never edits an existing

@@ -75,6 +75,11 @@ assistant, no "Generated with" footer. The scaffold installs four layers:
 | Rule text | `AGENTS.md` and `CLAUDE.md` ("No AI attribution in git") | Tells agents not to add them |
 | Claude Code setting | `.claude/settings.json` → `"attribution": {"commit": "", "pr": ""}` | Claude Code adds none; only set when the key is absent |
 
+Known limit: the pattern matches the assistant names anywhere in a co-author line, so a human
+co-author whose name or address contains one (e.g. "Devin", `@openai.com`) is stripped too. Tell
+the user if the project has such a contributor; the fix is to narrow the `ai='...'` list in the
+hook and in the CI step, keeping both identical.
+
 Opt out with `--allow-ai-attribution`: none of the four is installed and `ci.yml` is rendered
 without the step. With `--no-github` or `--profile minimal` there is no `ci.yml`, so the CI layer
 is absent and the other three still apply. If `bd` was missing at scaffold time the hook lands in

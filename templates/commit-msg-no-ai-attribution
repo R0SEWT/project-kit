@@ -8,6 +8,9 @@ msg="$1"
 tmp="$(mktemp)" || exit 0
 # Keep this pattern in step with the "No AI attribution in commit messages" step of the
 # `test` job in .github/workflows/ci.yml (present when the project has GitHub Actions CI).
+# It matches these words anywhere in a co-author line, so a human co-author whose name or
+# address contains one (say "Devin" or "@openai.com") is stripped too: narrow the list in
+# both places if this project has such a contributor.
 ai='claude|anthropic|codex|openai|chatgpt|copilot|gemini|cursor|aider|devin'
 grep -Eiv "^[[:space:]]*co-authored-by:.*($ai)|^[^[:alnum:]]*generated (with|by) .*($ai)" "$msg" > "$tmp"
 if ! cmp -s "$msg" "$tmp"; then
